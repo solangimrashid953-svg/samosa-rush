@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Samosa Rush</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#171641;--bg2:#2f2a78;--ink:#fff6d6;--gold:#ffc23c;--mint:#5be3b0;--red:#ff5a4d;color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:inherit}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--ink);font-family:"Trebuchet MS","Segoe UI",sans-serif;overflow:hidden;touch-action:none;user-select:none}
+#wrap{position:relative;height:100%;max-width:520px;margin:0 auto}
+canvas{display:block;width:100%;height:100%}
+#hud{position:absolute;left:0;right:0;top:0;display:flex;justify-content:space-between;align-items:flex-start;padding:10px 14px;pointer-events:none;font-weight:700}
+#hud small{display:block;font-size:12px;opacity:.7;font-weight:400}
+#hud .v{font-size:24px;color:var(--gold)}
+#pb{pointer-events:auto;border:0;background:rgba(255,255,255,.12);color:var(--ink);width:40px;height:40px;border-radius:50%;font-size:16px;padding:0;cursor:pointer}
+#ov{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;padding:24px;background:rgba(23,22,65,.88)}
+#ov h1{margin:0;font-size:42px;line-height:1.1;color:var(--gold)}
+#ov p{margin:0;max-width:320px;line-height:1.55;font-size:16px}
+.leg{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;text-align:left;font-size:15px}
+button.main{font:inherit;font-size:20px;font-weight:700;padding:13px 36px;border:0;border-radius:999px;background:var(--gold);color:#2b1d00;cursor:pointer}
+button:focus-visible{outline:3px solid var(--mint);outline-offset:3px}
+</style>
+</head>
+<body>
+<div id="wrap">
+<canvas id="c"></canvas>
+<div id="hud">
+<div>Score<span class="v" id="sc">0</span></div>
+<div style="text-align:center">Level <b id="lv">1</b><small id="cb"></small><span id="hp">❤️❤️❤️</span></div>
+<div style="text-align:right"><button id="pb" aria-label="Pause">❚❚</button><small>Best <b id="bs">0</b></small></div>
+</div>
+<div id="ov"></div>
+</div>
+<script>
+const cv=document.getElementById('c'),ctx=cv.getContext('2d'),$=i=>document.getElementById(i);
+let W,H,dpr,px=0,run=false,paused=false,keys={},best=0,last=0;
+let S,items,parts,texts,slow,wide,shake,flash,spawn,tt=0,ac;
+try{best=+localStorage.getItem('samosa-rush-best')||0}catch(e){}
+$('bs').textContent=best;
+const TYPES={samosa:{e:'🥟',p:1},jalebi:{e:'🍥',p:5},chilli:{e:'🌶️',bad:1},star:{e:'⭐',pw:'slow'},chai:{e:'🍵',pw:'wide'},heart:{e:'❤️',pw:'life'}};
+function resize(){dpr=devicePixelRatio||1;W=cv.clientWidth;H=cv.clientHeight;cv.width=W*dpr;cv.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);if(!px)px=W/2}
+addEventListener('resize',resize);resize();
+function snd(f,d,type,v){if(!S||!S.snd)return;try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();const o=ac.createOscillator(),g=ac.createGain();o.type=type||'sine';o.frequency.value=f;g.gain.value=v||.07;g.gain.exponentialRampToValueAtTime(.0001,ac.currentTime+d);o.connect(g);g.connect(ac.destination);o.start();o.stop(ac.currentTime+d)}catch(e){}}
+function overlay(html){$('ov').innerHTML=html;$('ov').style.display='flex'}
+function menu(){overlay('<h1>🥟 Samosa Rush</h1><p>A night at the bazaar. Slide the plate and catch the food!</p><div class="leg"><span>🥟</span><span>Samosa +1</span><span>🍥</span><span>Jalebi +5</span><span>🌶️</span><span>Chilli: lose a life</span><span>⭐</span><span>Slows time</span><span>🍵</span><span>Bigger plate</span><span>❤️</span><span>Extra life</span></div><p style="font-size:13px"><a href="about.html" style="color:#5be3b0">About</a> &middot; <a href="privacy.html" style="color:#5be3b0">Privacy</a> &middot; <a href="contact.html" style="color:#5be3b0">Contact</a></p><p style="font-size:14px;opacity:.85">You have 5 lives and only chillies cost one. A missed samosa just resets your streak. Catch without a miss: every 5 in a row raises your points (x2, x3 ... x5).<br>Finger / mouse / arrow keys. Pause: P</p><button class="main" id="go">Start playing</button>');$('go').onclick=start}
+function start(){S={score:0,lives:5,combo:0,maxCombo:0,caught:0,level:1,snd:S?S.snd:true};items=[];parts=[];texts=[];slow=0;wide=0;shake=0;flash=0;spawn=.5;px=W/2;run=true;paused=false;$('ov').style.display='none';hud();startMusic();last=performance.now();requestAnimationFrame(loop)}
+function hud(){$('sc').textContent=S.score;$('lv').textContent=S.level;$('hp').textContent='❤️'.repeat(Math.max(S.lives,0))+'🖤'.repeat(Math.max(5-S.lives,0));const m=mult();$('cb').textContent=S.combo>1?'Streak '+S.combo+' · points x'+m:''}
+const mult=()=>Math.min(5,1+Math.floor(S.combo/5));
+function pause(on){if(!run)return;paused=on;if(on){stopMusic();overlay('<h1>Paused</h1><button class="main" id="rs">Resume</button><button class="main" id="sn" style="background:var(--mint)">Sound: '+(S.snd?'on':'off')+'</button>');$('rs').onclick=()=>pause(false);$('sn').onclick=()=>{S.snd=!S.snd;pause(true)}}else{$('ov').style.display='none';startMusic();last=performance.now();requestAnimationFrame(loop)}}
+function over(){run=false;stopMusic();const nb=S.score>best;if(nb){best=S.score;try{localStorage.setItem('samosa-rush-best',best)}catch(e){}}$('bs').textContent=best;snd(150,.6,'sawtooth');overlay('<h1>Game over</h1><p style="font-size:34px;color:var(--mint)">'+S.score+'</p><p>'+(nb?'New record! 🎉':'Best: '+best)+'<br>Level '+S.level+' · '+S.caught+' items caught · Longest streak: '+S.maxCombo+'</p><button class="main" id="go">Play again</button>');$('go').onclick=start}
+function burst(x,y,c,n){for(let i=0;i<n;i++){const a=Math.random()*6.28,s=60+Math.random()*140;parts.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s-60,l:.6,c})}}
+function say(x,y,s,c){texts.push({x,y,s,c,l:.9})}
+let mTimer=null,mStep=0,mNext=0;
+const MEL=[0,1,4,5,7,5,4,1,0,1,4,7,8,7,4,1,12,8,7,5,4,5,7,8,7,5,4,1,0,null,0,null],BASS=[0,0,-5,-7];
+function mTone(f,t,d,type,v){const o=ac.createOscillator(),g=ac.createGain();o.type=type;o.frequency.value=f;g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.0001,t+d);o.connect(g);g.connect(ac.destination);o.start(t);o.stop(t+d)}
+function startMusic(){if(!S||!S.snd||mTimer)return;try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();if(ac.state==='suspended')ac.resume();mNext=ac.currentTime+.05;mTimer=setInterval(()=>{const sp=Math.max(.1,.17-S.level*.004);while(mNext<ac.currentTime+.25){const s=mStep%32,n=MEL[s];if(n!==null)mTone(220*Math.pow(2,n/12),mNext,sp*1.6,'triangle',.05);if(s%4===0){mTone(110*Math.pow(2,BASS[Math.floor(s/8)]/12),mNext,sp*3,'sine',.08);mTone(60,mNext,.12,'sine',.12)}if(s%2===1)mTone(2000,mNext,.03,'square',.012);mNext+=sp;mStep++}},60)}catch(e){}}
+function stopMusic(){if(mTimer){clearInterval(mTimer);mTimer=null}}
+function pick(){const r=Math.random(),lv=S.level;if(r<.02)return'heart';if(r<.06)return'star';if(r<.10)return'chai';if(r<.14+Math.min(.12,lv*.01))return'chilli';if(r<.30)return'jalebi';return'samosa'}
+function move(x){const r=cv.getBoundingClientRect();px=Math.min(W-45,Math.max(45,x-r.left))}
+addEventListener('pointermove',e=>{if(run&&!paused)move(e.clientX)});
+addEventListener('pointerdown',e=>{if(run&&!paused)move(e.clientX)});
+addEventListener('keydown',e=>{keys[e.key]=1;if(e.key==='p'||e.key==='Escape')pause(!paused)});
+addEventListener('keyup',e=>keys[e.key]=0);
+$('pb').onclick=()=>pause(!paused);
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&run&&!paused)pause(true)});
+function bg(){const g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#171641');g.addColorStop(.7,'#2f2a78');g.addColorStop(1,'#5a3a7a');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+ctx.fillStyle='#fff3b0';ctx.beginPath();ctx.arc(W*.8,H*.18,26,0,7);ctx.fill();
+ctx.fillStyle='rgba(255,246,214,.6)';for(let i=0;i<30;i++)ctx.fillRect((i*89)%W,(i*47)%(H*.5),1.5,1.5);
+for(let l=0;l<2;l++){ctx.fillStyle=l?'#241f5c':'#1a1748';const h=l?60:90,w=l?70:100,y=H-(l?30:20);for(let x=-((tt*(l?14:6))%w);x<W+w;x+=w){ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+w/2,y-h);ctx.lineTo(x+w,y);ctx.fill()}}
+for(let i=0;i<8;i++){const x=i*W/7,y=40+Math.sin(tt*2+i)*4;ctx.fillStyle=i%2?'#ff9d3c':'#ff5a4d';ctx.beginPath();ctx.arc(x,y,6,0,7);ctx.fill()}}
+function loop(now){
+ if(!run||paused)return;
+ let dt=Math.min(.04,(now-last)/1000);last=now;tt+=dt;
+ const k=slow>0?.55:1;
+ if(keys.ArrowLeft||keys.a)px=Math.max(45,px-520*dt);
+ if(keys.ArrowRight||keys.d)px=Math.min(W-45,px+520*dt);
+ S.level=1+Math.floor(S.score/40);
+ spawn-=dt*k;
+ if(spawn<=0){spawn=Math.max(.4,1-S.level*.04);const t=pick();items.push({t,x:30+Math.random()*(W-60),y:-30,v:(110+S.level*12)*(.9+Math.random()*.3),r:Math.random()*6,w:Math.random()*2})}
+ slow=Math.max(0,slow-dt);wide=Math.max(0,wide-dt);shake=Math.max(0,shake-dt);flash=Math.max(0,flash-dt);
+ const pw=wide>0?72:46,py=H-80;
+ ctx.save();if(shake>0)ctx.translate((Math.random()-.5)*8,(Math.random()-.5)*8);
+ bg();
+ for(const it of items){it.y+=it.v*k*dt;it.r+=dt*(it.w-1);
+  ctx.save();ctx.translate(it.x,it.y);ctx.rotate(Math.sin(it.r*3)*.25);ctx.font='36px serif';ctx.textAlign='center';ctx.shadowColor='rgba(0,0,0,.35)';ctx.shadowBlur=8;ctx.fillText(TYPES[it.t].e,0,0);ctx.restore();
+  if(!it.d&&it.y>py-18&&it.y<py+14&&Math.abs(it.x-px)<pw){it.d=1;const T=TYPES[it.t];
+   if(T.bad){S.lives--;S.combo=0;shake=.3;flash=.3;snd(130,.3,'square');burst(it.x,it.y,'#ff5a4d',14);say(it.x,it.y,'Ouch!','#ff5a4d')}
+   else if(T.pw){snd(880,.2,'triangle');burst(it.x,it.y,'#ffc23c',12);if(T.pw==='slow'){slow=6;say(it.x,it.y,'Slow motion','#ffc23c')}else if(T.pw==='wide'){wide=8;say(it.x,it.y,'Big plate','#5be3b0')}else{S.lives=Math.min(5,S.lives+1);say(it.x,it.y,'+1 life','#ff8fa0')}}
+   else{S.combo++;S.maxCombo=Math.max(S.maxCombo,S.combo);S.caught++;const p=T.p*mult();S.score+=p;snd(500+Math.min(S.combo,15)*40,.12,'triangle');burst(it.x,it.y,it.t==='jalebi'?'#ff9d3c':'#ffd98a',8);say(it.x,it.y,'+'+p,'#fff6d6')}
+   hud()}
+  else if(!it.d&&it.y>H+30){it.d=1;if(!TYPES[it.t].bad&&!TYPES[it.t].pw){S.combo=0;hud()}}
+ }
+ items=items.filter(i=>!i.d);
+ for(const p of parts){p.l-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=400*dt;ctx.globalAlpha=Math.max(0,p.l/.6);ctx.fillStyle=p.c;ctx.fillRect(p.x,p.y,4,4)}
+ ctx.globalAlpha=1;parts=parts.filter(p=>p.l>0);
+ ctx.font='bold 20px "Trebuchet MS",sans-serif';ctx.textAlign='center';
+ for(const t of texts){t.l-=dt;t.y-=40*dt;ctx.globalAlpha=Math.max(0,t.l);ctx.fillStyle=t.c;ctx.fillText(t.s,t.x,t.y)}
+ ctx.globalAlpha=1;texts=texts.filter(t=>t.l>0);
+ const g=ctx.createLinearGradient(0,py,0,py+22);g.addColorStop(0,'#ffe08a');g.addColorStop(1,'#e0951d');
+ ctx.fillStyle='rgba(0,0,0,.3)';ctx.beginPath();ctx.ellipse(px,py+24,pw,8,0,0,7);ctx.fill();
+ ctx.fillStyle=g;ctx.beginPath();ctx.ellipse(px,py+14,pw,13,0,0,7);ctx.fill();
+ ctx.fillStyle='#5be3b0';ctx.beginPath();ctx.ellipse(px,py+10,pw*.82,8,0,0,7);ctx.fill();
+ ctx.restore();
+ if(slow>0){ctx.fillStyle='rgba(255,194,60,.08)';ctx.fillRect(0,0,W,H)}
+ if(flash>0){ctx.fillStyle='rgba(255,90,77,'+flash+')';ctx.fillRect(0,0,W,H)}
+ if(S.lives<=0){hud();over();return}
+ requestAnimationFrame(loop)
+}
+menu();
+</script>
+</body>
+  </html>
